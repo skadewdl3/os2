@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+embedded-graphics = "0.8.2"
 log = "0.4.35"
 uefi = { version = "0.41.0",  features = [ "panic_handler", "logger", "alloc", "global_allocator" ] }
 

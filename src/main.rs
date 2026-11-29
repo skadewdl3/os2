@@ -6,6 +6,13 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use core::time::Duration;
+use embedded_graphics::{
+    mono_font::{MonoTextStyle, ascii::FONT_6X10},
+    pixelcolor::{Gray8, GrayColor, Rgb888},
+    prelude::*,
+    primitives::{Circle, PrimitiveStyle},
+    text::Text,
+};
 use log::info;
 use uefi::{
     Identify, Result,
@@ -73,6 +80,40 @@ struct Buffer {
     buffer: Vec<BltPixel>,
 }
 
+impl DrawTarget for Buffer {
+    type Color = Rgb888;
+
+    type Error = core::convert::Infallible;
+
+    fn draw_iter<I>(&mut self, pixels: I) -> core::result::Result<(), Self::Error>
+    where
+        I: IntoIterator<Item = Pixel<Self::Color>>,
+    {
+        let xspan = 0..=self.width as u32;
+        let yspan = 0..=self.height as u32;
+        for Pixel(coord, color) in pixels.into_iter() {
+            if let Ok((x, y)) = coord.try_into() {
+                if !xspan.contains(&x) || !yspan.contains(&y) {
+                    continue;
+                }
+                let pixel = self
+                    .pixel(x as usize, y as usize)
+                    .expect(&format!("No pixel at these coordinates ({}, {})", x, y));
+                pixel.red = color.r();
+                pixel.green = color.g();
+                pixel.blue = color.b();
+            }
+        }
+        Ok(())
+    }
+}
+
+impl OriginDimensions for Buffer {
+    fn size(&self) -> Size {
+        Size::new(self.width as u32, self.height as u32)
+    }
+}
+
 impl Buffer {
     pub fn new(width: usize, height: usize) -> Self {
         Buffer {
@@ -115,19 +156,12 @@ fn show_boot_logo() -> Result {
     let (width, height) = gop.current_mode_info().resolution();
     let mut buffer = Buffer::new(width, height);
 
-    for y in 0..buffer.height {
-        let r = ((y as f32) / (buffer.height as f32)) * 255.0;
-        for x in 0..buffer.width {
-            let g = ((x as f32) / (buffer.width as f32)) * 255.0;
-            let pixel = buffer
-                .pixel(x, y)
-                .expect(&format!("No pixel at these coordinates ({}, {})", x, y));
-            pixel.red = r as u8;
-            pixel.green = g as u8;
-            pixel.blue = 255;
-        }
-    }
+    // Create a new character style
+    let style = MonoTextStyle::new(&FONT_6X10, Rgb888::WHITE);
 
+    // Create a text at position (20, 30) and draw it using the previously defined style
+    let text = Text::new("Hello World!", Point::new(20, 30), style);
+    text.draw(&mut buffer);
     buffer.blit(&mut gop)?;
 
     Ok(())
