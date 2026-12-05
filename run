@@ -75,7 +75,8 @@ qemu() {
         -drive "if=pflash,format=raw,readonly=on,file=${FIRMWARE_CODE//,/,,}" \
         -drive "if=pflash,format=raw,readonly=on,file=${FIRMWARE_VARS//,/,,}" \
         -drive "format=raw,file=fat:rw:${ESP//,/,,}" \
-        -display gtk
+        -display gtk \
+        -serial stdio
 }
 
 if [[ $1 == "bootstrap" ]]; then

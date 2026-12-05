@@ -4,23 +4,32 @@
 #[macro_use]
 extern crate alloc;
 use alloc::vec::Vec;
+use embedded_text::{
+    TextBox,
+    alignment::HorizontalAlignment,
+    style::{HeightMode, TextBoxStyleBuilder},
+};
 
+use core::fmt::Write;
 use core::time::Duration;
 use embedded_graphics::{
     mono_font::{MonoTextStyle, ascii::FONT_6X10},
     pixelcolor::{Gray8, GrayColor, Rgb888},
     prelude::*,
-    primitives::{Circle, PrimitiveStyle},
+    primitives::{Circle, PrimitiveStyle, Rectangle},
     text::Text,
 };
 use log::info;
 use uefi::{
     Identify, Result,
-    boot::{SearchType, locate_handle_buffer},
+    boot::{OpenProtocolAttributes, OpenProtocolParams, SearchType, locate_handle_buffer},
     prelude::*,
     proto::{
-        console::gop::{BltOp, BltPixel, BltRegion, GraphicsOutput},
-        device_path::text::{AllowShortcuts, DevicePathToText, DisplayOnly},
+        console::{
+            gop::{BltOp, BltPixel, BltRegion, GraphicsOutput},
+            serial::Serial,
+        },
+        device_path::text::{self, AllowShortcuts, DevicePathToText, DisplayOnly},
         loaded_image::LoadedImage,
     },
 };
@@ -28,6 +37,7 @@ use uefi::{
 #[entry]
 fn main() -> Status {
     uefi::helpers::init().unwrap();
+    init_serial_console();
     info!("Hello world!");
     let gop_handle = match boot::get_handle_for_protocol::<GraphicsOutput>() {
         Ok(h) => {
@@ -149,19 +159,61 @@ impl Buffer {
     }
 }
 
+fn init_serial_console() -> Result {
+    let serial_handle = boot::get_handle_for_protocol::<Serial>()?;
+    let mut serial = unsafe {
+        boot::open_protocol::<Serial>(
+            OpenProtocolParams {
+                handle: serial_handle,
+                agent: boot::image_handle(),
+                controller: None,
+            },
+            OpenProtocolAttributes::GetProtocol,
+        )
+    }?;
+    Ok(())
+}
+
 fn show_boot_logo() -> Result {
     let gop_handle = boot::get_handle_for_protocol::<GraphicsOutput>()?;
     let mut gop = boot::open_protocol_exclusive::<GraphicsOutput>(gop_handle)?;
 
     let (width, height) = gop.current_mode_info().resolution();
     let mut buffer = Buffer::new(width, height);
+    info!("display size: {}", buffer.bounding_box().size);
 
     // Create a new character style
     let style = MonoTextStyle::new(&FONT_6X10, Rgb888::WHITE);
 
+    let textbox_style = TextBoxStyleBuilder::new()
+        .height_mode(HeightMode::FitToText)
+        .alignment(HorizontalAlignment::Justified)
+        .paragraph_spacing(6)
+        .build();
+
+    let bounds = Rectangle::new(Point::zero(), buffer.size());
+
     // Create a text at position (20, 30) and draw it using the previously defined style
-    let text = Text::new("Hello World!", Point::new(20, 30), style);
-    text.draw(&mut buffer);
+    let mut long = "E\n".repeat(100);
+    long.push_str("HELLO WORLD");
+
+    let text_box = TextBox::with_textbox_style(&long, bounds, style, textbox_style);
+
+    info!("textbox size: {}", text_box.bounding_box().size);
+
+    let buffer_height = buffer.size().height;
+    let textbox_height = text_box.bounding_box().size.height;
+    let final_text_box = if textbox_height < buffer_height {
+        text_box
+    } else {
+        let dy = (buffer_height as i32) - (textbox_height as i32);
+        info!("dy: {}", dy);
+        let new_bounds = Rectangle::new(Point::zero() + Point::new(0, dy), buffer.size());
+        TextBox::with_textbox_style(&long, new_bounds, style, textbox_style)
+    };
+
+    final_text_box.draw(&mut buffer);
+
     buffer.blit(&mut gop)?;
 
     Ok(())
